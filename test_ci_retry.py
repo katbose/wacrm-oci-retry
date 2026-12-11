@@ -4,9 +4,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
-from ci_retry import retry_once
+from ci_retry import RETRY_WINDOW_SECONDS, retry_once, retry_window
 from stack_retry import StackStop
 
 
@@ -45,6 +45,12 @@ class BoundedRetryTests(unittest.TestCase):
         self.assertEqual(retry_once(self.stack), "waiting")
         self.stack.create_job.assert_not_called()
 
+    def test_recent_host_capacity_failure_waits_at_least_one_minute(self):
+        self.failed.time_finished = datetime.now(timezone.utc) - timedelta(seconds=30)
+        self.stack.latest_jobs.return_value = (self.failed, self.failed)
+        self.assertEqual(retry_once(self.stack), "waiting")
+        self.stack.create_job.assert_not_called()
+
     def test_apply_success_requires_a_running_vm(self):
         finished = SimpleNamespace(lifecycle_state="SUCCEEDED")
         self.stack.latest_jobs.return_value = (finished, finished)
@@ -62,3 +68,37 @@ class BoundedRetryTests(unittest.TestCase):
                 "instance_id": "verified-instance", "public_ip": "192.0.2.2",
             })
         self.stack.create_job.assert_not_called()
+
+
+class RetryWindowTests(unittest.TestCase):
+    class ServiceError(Exception):
+        code = "TooManyRequests"
+        status = 429
+        operation_name = "create_job"
+        request_id = "example-request"
+
+    def setUp(self):
+        self.oci = SimpleNamespace(exceptions=SimpleNamespace(
+            ServiceError=self.ServiceError, RequestException=OSError, ConnectTimeout=TimeoutError,
+        ))
+
+    @patch("ci_retry.StackRetry")
+    @patch("ci_retry.retry_once")
+    @patch("ci_retry.time.sleep")
+    @patch("ci_retry.time.monotonic", side_effect=[0, 1, 61, 62, 242])
+    def test_normal_and_throttle_delays_and_stops_when_ready(self, monotonic, sleep, attempt, stack):
+        attempt.side_effect = ["waiting", self.ServiceError(), "ready"]
+
+        self.assertEqual(retry_window(self.oci, "config", None, RETRY_WINDOW_SECONDS), "ready")
+        self.assertEqual(sleep.call_args_list, [call(60), call(180)])
+        self.assertEqual(attempt.call_count, 3)
+        stack.assert_called_once()
+
+    @patch("ci_retry.StackRetry")
+    @patch("ci_retry.retry_once", side_effect=ServiceError)
+    @patch("ci_retry.time.sleep")
+    @patch("ci_retry.time.monotonic", side_effect=[0, 1400])
+    def test_window_stops_when_throttle_wait_would_cross_deadline(self, monotonic, sleep, attempt, stack):
+        self.assertEqual(retry_window(self.oci, "config", None, RETRY_WINDOW_SECONDS), "waiting")
+        attempt.assert_called_once()
+        sleep.assert_not_called()

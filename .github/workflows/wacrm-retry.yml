@@ -12,7 +12,7 @@ on:
           - email-check
         default: check
   schedule:
-    - cron: '8,38 * * * *'
+    - cron: '*/15 * * * *'
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       (github.event_name == 'workflow_dispatch' || vars.WACRM_SCHEDULE_ENABLED == 'true')
     runs-on: ubuntu-slim
-    timeout-minutes: 5
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,7 +64,7 @@ jobs:
           printf '[DEFAULT]\nuser=%s\ntenancy=%s\nfingerprint=%s\nregion=ap-mumbai-1\nkey_file=%s\n' \
             "$OCI_USER" "$OCI_TENANCY" "$OCI_FINGERPRINT" "$auth_dir/key.pem" > "$auth_dir/config"
           unset OCI_KEY OCI_USER OCI_TENANCY OCI_FINGERPRINT
-          mode=once
+          mode=retry
           if [[ "$REQUESTED_MODE" == check ]]; then mode=check; fi
           python -B ci_retry.py "$mode" --config-file "$auth_dir/config" --github-output "$GITHUB_OUTPUT" \
             --notification-file "$RUNNER_TEMP/wacrm-ready.json"
