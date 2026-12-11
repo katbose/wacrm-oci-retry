@@ -54,6 +54,7 @@ jobs:
           OCI_USER: ${{ secrets.WACRM_OCI_USER }}
           OCI_TENANCY: ${{ secrets.WACRM_OCI_TENANCY }}
           OCI_FINGERPRINT: ${{ secrets.WACRM_OCI_FINGERPRINT }}
+          WACRM_STACK_COMPARTMENT: ${{ vars.WACRM_STACK_COMPARTMENT }}
           REQUESTED_MODE: ${{ inputs.mode }}
         run: |
           : "${OCI_KEY:?Missing WACRM_OCI_KEY}" "${OCI_USER:?Missing WACRM_OCI_USER}"

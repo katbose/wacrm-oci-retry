@@ -8,6 +8,8 @@ The hosted schedule uses the tutorial's `*/15 * * * *` cron. Each run has a 25-m
 
 Open **Actions → Retry WACRM on Oracle Cloud → Run workflow**. Choose `check` to verify access and read the stack without submitting a job, or `retry` to start a 25-minute retry window. Set repository variable `WACRM_SCHEDULE_ENABLED` to `true` to allow scheduled retries.
 
+Set the Actions repository variable `WACRM_STACK_COMPARTMENT` to the OCID of the compartment that holds the Resource Manager stack. Leave it empty for a stack in the tenancy's root compartment. The workflow creates and verifies the WACRM VM in the root compartment in either case.
+
 The workflow reads `WACRM_OCI_KEY`, `WACRM_OCI_USER`, `WACRM_OCI_TENANCY`, and `WACRM_OCI_FINGERPRINT` from encrypted Actions secrets. The signing identity is separate from the local retry runner. Keep the signing key and OCI profile out of commits, logs, and artifacts.
 
 ## Gmail alert

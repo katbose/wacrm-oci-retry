@@ -1,6 +1,7 @@
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from functools import partial
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -213,6 +214,10 @@ class StackRetryRunTests(unittest.TestCase):
         self.manager = manager
         self.compute = compute
         self.network = network
+        self.oci = oci
+        env = patch.dict(os.environ, WACRM_STACK_COMPARTMENT='')
+        env.start()
+        self.addCleanup(env.stop)
         self.runner = stack_retry.StackRetry(oci, 'DEFAULT')
         for patcher in (patch.object(stack_retry, 'say'), patch.object(stack_retry, 'time')):
             patcher.start()
@@ -224,6 +229,28 @@ class StackRetryRunTests(unittest.TestCase):
 
     def submitted_operations(self):
         return [call.args[0].job_operation_details for call in self.manager.create_job.call_args_list]
+
+    def test_stack_in_configured_child_compartment_provisions_only_in_root(self):
+        self.manager.get_stack.return_value.data.compartment_id = 'stack-compartment'
+        with patch.dict(os.environ, WACRM_STACK_COMPARTMENT='stack-compartment'):
+            runner = stack_retry.StackRetry(self.oci, 'DEFAULT')
+            runner.run()
+
+        self.assertEqual([op.operation for op in self.submitted_operations()], ['PLAN', 'APPLY'])
+        for call in self.compute.list_instances.call_args_list:
+            self.assertEqual(call.args, ('tenancy',))
+        self.compute.get_instance.assert_called_once_with('instance')
+
+    def test_rejects_a_stack_outside_its_configured_compartment(self):
+        with patch.dict(os.environ, WACRM_STACK_COMPARTMENT='stack-compartment'):
+            with self.assertRaisesRegex(stack_retry.StackStop, 'configured compartment'):
+                stack_retry.StackRetry(self.oci, 'DEFAULT')
+        self.manager.create_job.assert_not_called()
+
+    def test_rejects_an_associated_vm_outside_the_root_compartment(self):
+        self.compute.get_instance.return_value.data.compartment_id = 'stack-compartment'
+        with self.assertRaisesRegex(stack_retry.StackStop, 'root compartment'):
+            self.runner.verified_instance(wait=False)
 
     def test_applies_the_validated_plan_and_verifies_the_running_vm(self):
         self.runner.run()

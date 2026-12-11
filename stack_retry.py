@@ -63,7 +63,7 @@ def validate_plan(plan, *, compartment_id=None):
     if proposed != expected or source.get("source_type", "image") != "image":
         raise StackStop("The planned name, domain, shape, image, CPU, RAM or disk differs from the WACRM VM.")
     if compartment_id is not None and instance.get("compartment_id") != compartment_id:
-        raise StackStop("The plan does not target the WACRM stack's root compartment.")
+        raise StackStop("The plan must create the WACRM VM in the tenancy's root compartment.")
     if (unknown_fields(change.get("after_unknown", {}), (
             ("display_name",), ("availability_domain",), ("shape",), ("compartment_id",),
             ("shape_config", 0, "ocpus"), ("shape_config", 0, "memory_in_gbs"),
@@ -144,9 +144,10 @@ class StackRetry:
         self.compute = oci.core.ComputeClient(config, **client_options)
         self.network = oci.core.VirtualNetworkClient(config, **client_options)
         stack = self.manager.get_stack(STACK_ID).data
+        stack_compartment = os.environ.get("WACRM_STACK_COMPARTMENT") or self.tenancy
         if (stack.display_name, stack.compartment_id, stack.lifecycle_state) != (
-                STACK_NAME, self.tenancy, "ACTIVE"):
-            raise StackStop("Oracle did not return the active WACRM stack in the profile's root compartment.")
+                STACK_NAME, stack_compartment, "ACTIVE"):
+            raise StackStop("Oracle did not return the active WACRM stack in its configured compartment.")
         identity = oci.identity.IdentityClient(config, **client_options)
         subscriptions = identity.list_region_subscriptions(self.tenancy).data
         if not any(region.region_name == REGION and region.is_home_region for region in subscriptions):
@@ -233,6 +234,8 @@ class StackRetry:
         instance_id = ids.pop()
         while True:
             instance = self.compute.get_instance(instance_id).data
+            if instance.compartment_id != self.tenancy:
+                raise StackStop("The VM associated with the stack is outside the tenancy's root compartment.")
             shape = instance.shape_config
             if not shape or (instance.display_name, instance.availability_domain, instance.shape,
                              shape.ocpus, shape.memory_in_gbs) != (INSTANCE_NAME, DOMAIN, SHAPE, OCPUS, MEMORY_GB):
