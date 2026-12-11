@@ -12,7 +12,7 @@ on:
           - email-check
         default: retry
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '0,15,30,45 * * * *'
 
 permissions:
   contents: read
