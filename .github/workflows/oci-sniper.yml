@@ -1,0 +1,21 @@
+name: WACRM A1 retry
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  provision:
+    uses: ./.github/workflows/wacrm-scheduled-retry.yml
+    secrets:
+      WACRM_OCI_KEY: ${{ secrets.WACRM_OCI_KEY }}
+      WACRM_OCI_USER: ${{ secrets.WACRM_OCI_USER }}
+      WACRM_OCI_TENANCY: ${{ secrets.WACRM_OCI_TENANCY }}
+      WACRM_OCI_FINGERPRINT: ${{ secrets.WACRM_OCI_FINGERPRINT }}
+      WACRM_SMTP_USER: ${{ secrets.WACRM_SMTP_USER }}
+      WACRM_SMTP_PASSWORD: ${{ secrets.WACRM_SMTP_PASSWORD }}

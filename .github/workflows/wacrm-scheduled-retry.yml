@@ -11,8 +11,20 @@ on:
           - check
           - email-check
         default: retry
-  schedule:
-    - cron: '0,15,30,45 * * * *'
+  workflow_call:
+    secrets:
+      WACRM_OCI_KEY:
+        required: true
+      WACRM_OCI_USER:
+        required: true
+      WACRM_OCI_TENANCY:
+        required: true
+      WACRM_OCI_FINGERPRINT:
+        required: true
+      WACRM_SMTP_USER:
+        required: true
+      WACRM_SMTP_PASSWORD:
+        required: true
 
 permissions:
   contents: read
@@ -24,10 +36,7 @@ concurrency:
 
 jobs:
   retry:
-    if: >-
-      (github.event_name == 'schedule' && vars.WACRM_SCHEDULE_ENABLED == 'true') ||
-      (github.event_name == 'workflow_dispatch' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    if: github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -95,5 +104,5 @@ jobs:
           curl --fail --silent --show-error --max-time 15 --retry 2 --retry-max-time 20 --request PUT \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/wacrm-scheduled-retry.yml/disable"
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/oci-sniper.yml/disable"
           printf 'Workflow disabled. Final state: %s.\n' "$RESULT_STATE"
