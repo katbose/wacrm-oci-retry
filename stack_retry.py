@@ -100,6 +100,8 @@ def is_capacity_failure(messages):
 
 
 def say(message):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        message = re.sub(r"\bocid1\.[\w.-]+", "[OCI resource ID]", message)
     print(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {message}", flush=True)
 
 
