@@ -140,6 +140,7 @@ class StackRetry:
             client_options["signer"] = oci.auth.signers.SecurityTokenSigner(token, key)
         self.manager = oci.resource_manager.ResourceManagerClient(config, **client_options)
         self.compute = oci.core.ComputeClient(config, **client_options)
+        self.network = oci.core.VirtualNetworkClient(config, **client_options)
         stack = self.manager.get_stack(STACK_ID).data
         if (stack.display_name, stack.compartment_id, stack.lifecycle_state) != (
                 STACK_NAME, self.tenancy, "ACTIVE"):
@@ -220,6 +221,9 @@ class StackRetry:
             if instance.lifecycle_state not in {"TERMINATED", "TERMINATING"}]
 
     def verify_running(self, wait):
+        return self.verified_instance(wait).lifecycle_state
+
+    def verified_instance(self, wait):
         resources = self.records(self.manager.list_stack_associated_resources, STACK_ID)
         ids = {resource.resource_id for resource in resources if resource.resource_address == ADDRESS}
         if len(ids) != 1:
@@ -234,10 +238,20 @@ class StackRetry:
             state = instance.lifecycle_state
             if state == "RUNNING" or (not wait and state in {"PROVISIONING", "STARTING"}):
                 say(f"{INSTANCE_NAME} is {state}. Instance OCID: {instance_id}")
-                return state
+                return instance
             if state not in {"PROVISIONING", "STARTING"}:
                 raise StackStop(f"The stack's WACRM VM is {state}. Review it in Oracle Compute.")
             time.sleep(POLL_SECONDS)
+
+    def public_ip(self, instance):
+        attachments = self.records(self.compute.list_vnic_attachments, instance.compartment_id,
+                                   instance_id=instance.id)
+        for attachment in attachments:
+            if attachment.lifecycle_state == "ATTACHED":
+                vnic = self.network.get_vnic(attachment.vnic_id).data
+                if vnic.is_primary and vnic.lifecycle_state == "AVAILABLE":
+                    return vnic.public_ip
+        return None
 
     def retry_context(self, newest, latest_apply):
         if newest.operation not in {"APPLY", "PLAN"}:

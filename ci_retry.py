@@ -2,6 +2,7 @@
 
 import argparse
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 import time
 
@@ -12,14 +13,21 @@ PLAN_WAIT_SECONDS = 55
 TEMPORARY_HTTP = {408, 429, 500, 502, 503, 504}
 
 
-def retry_once(stack):
+def retry_once(stack, notification_file=None):
     newest, latest_apply = stack.latest_jobs()
     if newest.lifecycle_state in ACTIVE_JOBS:
         say(f"Oracle is still processing {newest.operation} {newest.id}.")
         return "waiting"
     if latest_apply and latest_apply.lifecycle_state == "SUCCEEDED":
-        state = stack.verify_running(wait=False)
-        return "ready" if state == "RUNNING" else "waiting"
+        instance = stack.verified_instance(wait=False)
+        if instance.lifecycle_state != "RUNNING":
+            return "waiting"
+        if notification_file is not None:
+            notification_file.write_text(json.dumps({
+                "instance_id": instance.id,
+                "public_ip": stack.public_ip(instance),
+            }), encoding="utf-8")
+        return "ready"
 
     stack.retry_context(newest, latest_apply)
     if latest_apply.time_finished is None:
@@ -60,6 +68,7 @@ def main():
     parser.add_argument("mode", choices=("check", "once"))
     parser.add_argument("--config-file", required=True)
     parser.add_argument("--github-output", type=Path)
+    parser.add_argument("--notification-file", type=Path)
     args = parser.parse_args()
     status = 0
     state = "checked"
@@ -68,7 +77,7 @@ def main():
         if args.mode == "check":
             stack.check()
         else:
-            state = retry_once(stack)
+            state = retry_once(stack, args.notification_file)
     except oci.exceptions.ServiceError as error:
         status = int(args.mode == "check" or error.status not in TEMPORARY_HTTP)
         state = "blocked" if status else "waiting"

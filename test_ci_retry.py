@@ -1,4 +1,7 @@
 from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
@@ -45,7 +48,17 @@ class BoundedRetryTests(unittest.TestCase):
     def test_apply_success_requires_a_running_vm(self):
         finished = SimpleNamespace(lifecycle_state="SUCCEEDED")
         self.stack.latest_jobs.return_value = (finished, finished)
-        self.stack.verify_running.side_effect = ["STARTING", "RUNNING"]
-        self.assertEqual(retry_once(self.stack), "waiting")
-        self.assertEqual(retry_once(self.stack), "ready")
+        self.stack.verified_instance.side_effect = [
+            SimpleNamespace(lifecycle_state="STARTING"),
+            SimpleNamespace(lifecycle_state="RUNNING", id="verified-instance"),
+        ]
+        self.stack.public_ip.return_value = "192.0.2.2"
+        with TemporaryDirectory() as directory:
+            ready = Path(directory) / "wacrm-ready.json"
+            self.assertEqual(retry_once(self.stack, ready), "waiting")
+            self.assertFalse(ready.exists())
+            self.assertEqual(retry_once(self.stack, ready), "ready")
+            self.assertEqual(json.loads(ready.read_text(encoding="utf-8")), {
+                "instance_id": "verified-instance", "public_ip": "192.0.2.2",
+            })
         self.stack.create_job.assert_not_called()

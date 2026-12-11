@@ -185,13 +185,15 @@ class StackRetryRunTests(unittest.TestCase):
         manager.list_stack_associated_resources.return_value = [SimpleNamespace(
             resource_address='oci_core_instance.generated_oci_core_instance', resource_id='instance',
         )]
-        compute = Mock(spec=['list_instances', 'get_instance'])
+        compute = Mock(spec=['list_instances', 'get_instance', 'list_vnic_attachments'])
         compute.list_instances.return_value = []
         compute.get_instance.return_value = SimpleNamespace(data=SimpleNamespace(
+            id='instance', compartment_id='tenancy',
             display_name='rgss-wacrm', availability_domain='MdhV:AP-MUMBAI-1-AD-1',
             shape='VM.Standard.A1.Flex', shape_config=SimpleNamespace(ocpus=2, memory_in_gbs=12),
             lifecycle_state='RUNNING',
         ))
+        network = Mock(spec=['get_vnic'])
         identity = Mock(spec=['list_region_subscriptions'])
         identity.list_region_subscriptions.return_value = SimpleNamespace(data=[
             SimpleNamespace(region_name='ap-mumbai-1', is_home_region=True),
@@ -204,12 +206,13 @@ class StackRetryRunTests(unittest.TestCase):
         oci = SimpleNamespace(
             config=SimpleNamespace(from_file=lambda *, profile_name: {'tenancy': 'tenancy'}),
             resource_manager=SimpleNamespace(ResourceManagerClient=lambda _: manager, models=models),
-            core=SimpleNamespace(ComputeClient=lambda _: compute),
+            core=SimpleNamespace(ComputeClient=lambda _: compute, VirtualNetworkClient=lambda _: network),
             identity=SimpleNamespace(IdentityClient=lambda _: identity),
             pagination=SimpleNamespace(list_call_get_all_results_generator=self.paginate),
         )
         self.manager = manager
         self.compute = compute
+        self.network = network
         self.runner = stack_retry.StackRetry(oci, 'DEFAULT')
         for patcher in (patch.object(stack_retry, 'say'), patch.object(stack_retry, 'time')):
             patcher.start()
@@ -244,6 +247,20 @@ class StackRetryRunTests(unittest.TestCase):
             self.runner.run()
 
         self.assertEqual([job.operation for job in self.submitted_operations()], ['PLAN'])
+
+    def test_notification_uses_public_ip_of_verified_instances_primary_vnic(self):
+        self.compute.list_vnic_attachments.return_value = [
+            SimpleNamespace(lifecycle_state='DETACHED', vnic_id='detached'),
+            SimpleNamespace(lifecycle_state='ATTACHED', vnic_id='secondary'),
+            SimpleNamespace(lifecycle_state='ATTACHED', vnic_id='primary'),
+        ]
+        self.network.get_vnic.side_effect = [
+            SimpleNamespace(data=SimpleNamespace(is_primary=False, lifecycle_state='AVAILABLE')),
+            SimpleNamespace(data=SimpleNamespace(is_primary=True, lifecycle_state='AVAILABLE', public_ip='192.0.2.2')),
+        ]
+        instance = self.runner.verified_instance(wait=False)
+        self.assertEqual(self.runner.public_ip(instance), '192.0.2.2')
+        self.compute.list_vnic_attachments.assert_called_once_with('tenancy', instance_id='instance')
 
     def test_does_not_apply_a_plan_for_another_compartment(self):
         create = instance_create()
