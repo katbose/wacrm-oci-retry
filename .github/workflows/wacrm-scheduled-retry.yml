@@ -25,8 +25,9 @@ concurrency:
 jobs:
   retry:
     if: >-
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-      (github.event_name == 'workflow_dispatch' || vars.WACRM_SCHEDULE_ENABLED == 'true')
+      (github.event_name == 'schedule' && vars.WACRM_SCHEDULE_ENABLED == 'true') ||
+      (github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-slim
     timeout-minutes: 35
     steps:
@@ -95,5 +96,5 @@ jobs:
           curl --fail --silent --show-error --max-time 15 --retry 2 --retry-max-time 20 --request PUT \
             --header "Authorization: Bearer $GH_TOKEN" \
             --header 'Accept: application/vnd.github+json' \
-            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/wacrm-retry.yml/disable"
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/wacrm-scheduled-retry.yml/disable"
           printf 'Workflow disabled. Final state: %s.\n' "$RESULT_STATE"
