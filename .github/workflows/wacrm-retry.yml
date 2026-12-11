@@ -12,7 +12,7 @@ on:
           - email-check
         default: check
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '8,38 * * * *'
 
 permissions:
   contents: read
