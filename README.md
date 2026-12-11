@@ -14,6 +14,6 @@ The workflow reads `WACRM_OCI_KEY`, `WACRM_OCI_USER`, `WACRM_OCI_TENANCY`, and `
 
 Create a Google app password on an eligible account with 2-Step Verification. Add the Gmail address as `WACRM_SMTP_USER` and the app password as `WACRM_SMTP_PASSWORD` in this repository's Actions secrets. The alert goes to that same Gmail address. Run the workflow in `email-check` mode to verify Gmail authentication without sending email or contacting Oracle. [Google app passwords](https://support.google.com/accounts/answer/185833) · [Repository Actions secrets](https://github.com/katbose/wacrm-oci-retry/settings/secrets/actions)
 
-The workflow uses a standard `ubuntu-slim` runner with a 35-minute job timeout and caches Python package downloads between provisioning runs. Standard GitHub-hosted runners are free for public repositories. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
+The workflow uses a standard `ubuntu-latest` runner with a 35-minute job timeout and caches Python package downloads between provisioning runs. Standard GitHub-hosted runners are free for public repositories. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
 
 The approach was informed by Ghost Dev’s retry tutorial. Oracle Resource Manager applies the plan already associated with this stack. [Tutorial and source](https://www.ghostdevexplains.com/blog/oracle-cloud-out-of-host-capacity-fix) · [Oracle plan-based Apply](https://docs.oracle.com/en-us/iaas/Content/ResourceManager/Tasks/create-job-apply.htm)
