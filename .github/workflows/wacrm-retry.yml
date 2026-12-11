@@ -1,0 +1,78 @@
+name: Retry WACRM on Oracle Cloud
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Action to run
+        type: choice
+        options:
+          - check
+          - retry
+        default: check
+  schedule:
+    - cron: '17,47 * * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: wacrm-oracle-resource-manager
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' || vars.WACRM_SCHEDULE_ENABLED == 'true')
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install Oracle SDK
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
+      - name: Check or retry the approved stack
+        id: oracle
+        shell: bash
+        env:
+          OCI_KEY: ${{ secrets.WACRM_OCI_KEY }}
+          OCI_USER: ${{ secrets.WACRM_OCI_USER }}
+          OCI_TENANCY: ${{ secrets.WACRM_OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.WACRM_OCI_FINGERPRINT }}
+          REQUESTED_MODE: ${{ inputs.mode }}
+        run: |
+          : "${OCI_KEY:?Missing WACRM_OCI_KEY}" "${OCI_USER:?Missing WACRM_OCI_USER}"
+          : "${OCI_TENANCY:?Missing WACRM_OCI_TENANCY}" "${OCI_FINGERPRINT:?Missing WACRM_OCI_FINGERPRINT}"
+          umask 077
+          auth_dir=$(mktemp -d "$RUNNER_TEMP/wacrm-oci.XXXXXX")
+          trap 'rm -f -- "$auth_dir/config" "$auth_dir/key.pem"; rmdir -- "$auth_dir"' EXIT
+          printf '%s\n' "$OCI_KEY" > "$auth_dir/key.pem"
+          printf '[DEFAULT]\nuser=%s\ntenancy=%s\nfingerprint=%s\nregion=ap-mumbai-1\nkey_file=%s\n' \
+            "$OCI_USER" "$OCI_TENANCY" "$OCI_FINGERPRINT" "$auth_dir/key.pem" > "$auth_dir/config"
+          unset OCI_KEY OCI_USER OCI_TENANCY OCI_FINGERPRINT
+          mode=once
+          if [[ "$REQUESTED_MODE" == check ]]; then mode=check; fi
+          python -B ci_retry.py "$mode" --config-file "$auth_dir/config" --github-output "$GITHUB_OUTPUT"
+
+      - name: Disable the schedule after success or a blocking error
+        if: >-
+          ${{ !cancelled() && inputs.mode != 'check' &&
+          (steps.oracle.outputs.state == 'ready' || steps.oracle.outputs.state == 'blocked') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT_STATE: ${{ steps.oracle.outputs.state }}
+        run: |
+          curl --fail --silent --show-error --max-time 15 --request PUT \
+            --header "Authorization: Bearer $GH_TOKEN" \
+            --header 'Accept: application/vnd.github+json' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/wacrm-retry.yml/disable"
+          printf 'Workflow disabled. Final state: %s.\n' "$RESULT_STATE"
