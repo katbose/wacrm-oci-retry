@@ -85,10 +85,8 @@ jobs:
           WACRM_SMTP_PASSWORD: ${{ secrets.WACRM_SMTP_PASSWORD }}
         run: python -B wacrm_mail.py --ready-file "$RUNNER_TEMP/wacrm-ready.json"
 
-      - name: Disable the schedule after success or a blocking error
-        if: >-
-          ${{ !cancelled() && inputs.mode != 'check' &&
-          (steps.oracle.outputs.state == 'blocked' || steps.email.outcome == 'success') }}
+      - name: Disable the schedule after the running instance email succeeds
+        if: steps.oracle.outputs.state == 'ready' && steps.email.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT_STATE: ${{ steps.oracle.outputs.state }}
