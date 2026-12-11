@@ -6,7 +6,7 @@ The hosted schedule uses the tutorial's `*/15 * * * *` cron. Each run has a 25-m
 
 ## Run and monitor
 
-Open **Actions → Retry WACRM on Oracle Cloud → Run workflow**. Choose `check` to verify access and read the stack without submitting a job, or `retry` to start a 25-minute retry window. Set repository variable `WACRM_SCHEDULE_ENABLED` to `true` to allow scheduled retries.
+Open **Actions → Retry WACRM on Oracle Cloud → Run workflow**. The default `retry` starts a 25-minute provisioning window. Choose `check` for a read-only stack check. Set repository variable `WACRM_SCHEDULE_ENABLED` to `true` to allow scheduled retries. The [scheduled run history](https://github.com/katbose/wacrm-oci-retry/actions/workflows/wacrm-scheduled-retry.yml?query=event%3Aschedule) shows runs created by GitHub’s native timer.
 
 Set the Actions repository variable `WACRM_STACK_COMPARTMENT` to the OCID of the compartment that holds the Resource Manager stack. Leave it empty for a stack in the tenancy's root compartment. The workflow creates and verifies the WACRM VM in the root compartment in either case.
 

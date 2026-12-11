@@ -7,10 +7,10 @@ on:
         description: Action to run
         type: choice
         options:
-          - check
           - retry
+          - check
           - email-check
-        default: check
+        default: retry
   schedule:
     - cron: '*/15 * * * *'
 
