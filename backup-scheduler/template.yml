@@ -1,0 +1,163 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Quarter-hour WACRM backup trigger for the existing GitHub workflow
+
+Parameters:
+  EnableSchedule:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+
+Conditions:
+  ScheduleEnabled: !Equals [!Ref EnableSchedule, 'true']
+
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/wacrm-backup-trigger
+      RetentionInDays: 7
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: WacrmBackupPermissions
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/wacrm/backup/github-actions-token
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt Logs.Arn
+
+  Trigger:
+    Type: AWS::Lambda::Function
+    DependsOn: Logs
+    Properties:
+      FunctionName: wacrm-backup-trigger
+      Runtime: python3.13
+      Handler: index.handler
+      Role: !GetAtt FunctionRole.Arn
+      Timeout: 25
+      MemorySize: 128
+      Code:
+        ZipFile: |
+          """Start the WACRM workflow for an uncovered UTC quarter-hour slot."""
+
+          import json
+          from datetime import datetime, timedelta, timezone
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          import boto3
+
+
+          WORKFLOW_URL = (
+              "https://api.github.com/repos/katbose/wacrm-oci-retry"
+              "/actions/workflows/oci-sniper.yml"
+          )
+          TOKEN_PATH = "/wacrm/backup/github-actions-token"
+          SLOT_LENGTH = timedelta(minutes=15)
+
+
+          def timestamp(value):
+              return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+          def github(token, endpoint="", payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              request = Request(WORKFLOW_URL + endpoint, data=data, headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "X-GitHub-Api-Version": "2026-03-10",
+              })
+              try:
+                  with urlopen(request, timeout=5) as response:
+                      body = response.read()
+                      return json.loads(body) if body else None
+              except HTTPError as error:
+                  raise RuntimeError(f"GitHub returned HTTP {error.code}") from None
+
+
+          def handler(event, _context):
+              slot = timestamp(event["scheduled_at"])
+              age = datetime.now(timezone.utc) - slot
+              if (slot.minute % 15 or slot.second or slot.microsecond
+                      or not timedelta() <= age < SLOT_LENGTH):
+                  print("Skipped a stale or non-quarter-hour event.")
+                  return {"result": "skipped_stale"}
+
+              parameter = boto3.client("ssm").get_parameter(Name=TOKEN_PATH, WithDecryption=True)
+              token = parameter["Parameter"]["Value"]
+              if github(token)["state"] != "active":
+                  print("WACRM workflow is paused.")
+                  return {"result": "paused"}
+
+              runs = github(token, "/runs?branch=main&per_page=20")["workflow_runs"]
+              if any(run["status"] != "completed" or timestamp(run["created_at"]) >= slot for run in runs):
+                  print("A WACRM run is active or already covers this slot.")
+                  return {"result": "covered"}
+
+              run = github(token, "/dispatches", {"ref": "main"})
+              run_url = run.get("html_url") if run else None
+              print(f"GitHub accepted the backup dispatch. {run_url or ''}".strip())
+              return {"result": "dispatched", "run_url": run_url}
+
+  ScheduleGroup:
+    Type: AWS::Scheduler::ScheduleGroup
+    Properties:
+      Name: wacrm-backup
+
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnEquals:
+                aws:SourceArn: !GetAtt ScheduleGroup.Arn
+      Policies:
+        - PolicyName: InvokeOnlyWacrmBackupTrigger
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt Trigger.Arn
+
+  Schedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: wacrm-quarter-hour-backup
+      GroupName: !Ref ScheduleGroup
+      State: !If [ScheduleEnabled, ENABLED, DISABLED]
+      ScheduleExpression: cron(0,15,30,45 * * * ? *)
+      ScheduleExpressionTimezone: Asia/Kolkata
+      FlexibleTimeWindow:
+        Mode: 'OFF'
+      Target:
+        Arn: !GetAtt Trigger.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"scheduled_at":"<aws.scheduler.scheduled-time>"}'
+        RetryPolicy:
+          MaximumEventAgeInSeconds: 60
+          MaximumRetryAttempts: 0

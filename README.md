@@ -10,6 +10,12 @@ Open **Actions → WACRM A1 retry → Run workflow** to start a provisioning win
 
 For diagnostics, open **Actions → Retry WACRM on Oracle Cloud → Run workflow**. Choose `check` for a read-only stack check or `email-check` to verify Gmail authentication.
 
+## Backup schedule
+
+The [AWS backup template](backup-scheduler/template.yml) checks the existing GitHub workflow at minutes 00, 15, 30 and 45 in India Standard Time. It requests a run only when the workflow is active and no run is active or already recorded for that slot. GitHub’s concurrency group serializes provisioning if a native run arrives late. Backup launches appear as `workflow_dispatch` in Actions. AWS logs record the run URL when GitHub returns it.
+
+The backup requires a fine-grained GitHub token scoped to this repository, with **Actions → Read and write**. Store it in Mumbai Parameter Store as the Standard SecureString `/wacrm/backup/github-actions-token`. AWS uses this token to call GitHub. The WACRM workflow uses its existing Oracle and Gmail secrets in GitHub. Renew the token before expiration to keep the backup working.
+
 Set the Actions repository variable `WACRM_STACK_COMPARTMENT` to the OCID of the compartment that holds the Resource Manager stack. Leave it empty for a stack in the tenancy's root compartment. The workflow creates and verifies the WACRM VM in the root compartment in either case.
 
 The workflow reads `WACRM_OCI_KEY`, `WACRM_OCI_USER`, `WACRM_OCI_TENANCY`, and `WACRM_OCI_FINGERPRINT` from encrypted Actions secrets. The signing identity is separate from the local retry runner. Keep the signing key and OCI profile out of commits, logs, and artifacts.
