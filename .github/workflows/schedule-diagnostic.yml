@@ -1,0 +1,16 @@
+name: WACRM scheduler diagnostic
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+      timezone: Asia/Kolkata
+
+permissions: {}
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm native schedule delivery
+        run: echo "GitHub delivered the WACRM quarter-hour schedule."
